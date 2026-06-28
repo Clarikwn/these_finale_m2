@@ -1,0 +1,40 @@
+{
+  "summary": "Latency-sensitive smoke test for SoftRail RH MVP. Backend non-AI endpoints all healthy (8/8). AI endpoints fail due to EMERGENT_LLM_KEY budget exhaustion (litellm 'Budget has been exceeded! Max budget: 0.0'). Frontend loads correctly, all data-testid selectors found, role switcher routes Cadre→/, Manager→/team, RH→/analytics, radar/heatmap/team-table/kudos form/dev-plan kanban all render.",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "GET /api/users returns 6 demo users (200)",
+    "GET /api/skills returns 8 soft-skills (200)",
+    "GET /api/evaluations/u_cadre returns radar(8), strengths, gaps, blind_spots, hidden_strengths (200)",
+    "POST /api/evaluations with full entry schema -> {ok:true,count:1} (200)",
+    "GET /api/kudos returns 5 seed kudos; POST /api/kudos creates kudo (200)",
+    "GET /api/dev-plan/u_cadre returns 5 items with statuses {suggested,in_progress,done}",
+    "GET /api/analytics returns skills, departments, company_avg, distribution, campaigns, KPI counters",
+    "GET /api/team/u_manager returns 4 rows with user/global_score/top_skill/weakness",
+    "Frontend: role-switcher-{cadre,manager,rh} present; switches navigate to /, /team, /analytics",
+    "Frontend: skill-radar, heatmap, team-table, ai-synthesis-btn, ai-suggestions-btn all render",
+    "Frontend Evaluation page: score-* buttons and submit-evaluation present",
+    "Frontend Kudos page: kudo-target, kudo-skill, kudo-message, kudo-send all present"
+  ],
+  "failed": [
+    {
+      "area": "backend / AI integration",
+      "issue": "POST /api/ai/synthesis and POST /api/ai/dev-suggestions return 500. litellm.BadRequestError: 'Budget has been exceeded! Current cost: 0.0, Max budget: 0.0' via emergentintegrations using claude-sonnet-4-6.",
+      "evidence": "curl POST /api/ai/synthesis -> HTTP 500 detail='AI synthesis failed: Failed to generate chat completion: ... Budget has been exceeded'. Backend traceback in /var/log/supervisor/backend.err.log.",
+      "priority": "HIGH"
+    },
+    {
+      "area": "backend / schema mismatch (informational)",
+      "issue": "POST /api/evaluations EvaluationEntry requires evaluator_type and evaluator_id per entry (duplicating parent fields). Frontend already complies, so this is not blocking, but the duplication looks like unintended schema redundancy.",
+      "evidence": "Posting entries without evaluator_id/evaluator_type returns 422. Frontend Evaluation.jsx includes them per-entry, so POST works in real usage.",
+      "priority": "LOW"
+    }
+  ],
+  "action_items": [
+    "Refresh or top up the EMERGENT_LLM_KEY budget — current key returns 'Max budget: 0.0' from litellm, blocking 'Synthèse IA' and 'Suggestions IA' features end-to-end.",
+    "Optional: simplify EvaluationEntry to drop redundant evaluator_id/evaluator_type since they exist on the parent EvaluationSubmit."
+  ],
+  "success_rate": {"backend": "80%", "frontend": "100%"},
+  "retest_needed": true,
+  "full_testing_deferred": true,
+  "test_credentials": "N/A — no auth, demo role switcher only"
+}
