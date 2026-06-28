@@ -1,0 +1,101 @@
+{
+  "theme": "LIGHT",
+  "archetype": "1 (Organic & Earthy)",
+  "rationale": "The HR context for a regional railway company requires a human-centered, warm, and approachable tone to evaluate soft skills, avoiding the cold 'corporate tech' feel. We chose a palette anchored in warm sand, sage, and deep forest green to satisfy the user's request for 'vert/teal' without falling into the generic, forbidden #1B93A4 SaaS teal.",
+  "colors": {
+    "background": "#F9F6F0",
+    "surface": "#FFFFFF",
+    "surface_secondary": "#F2EFEB",
+    "primary": "#2C4C3B",
+    "primary_hover": "#1E3529",
+    "secondary": "#5B7B7A",
+    "accent": "#C86F53",
+    "accent_hover": "#B05E44",
+    "border": "#E5E0D8",
+    "text_primary": "#1A1A1A",
+    "text_secondary": "#595959",
+    "success": "#4A6B53",
+    "warning": "#DDA77B",
+    "kudos_badge": "#F4D06F"
+  },
+  "typography": {
+    "heading_font": "Manrope",
+    "body_font": "IBM Plex Sans",
+    "rules": {
+      "h1": "text-4xl sm:text-5xl tracking-tight text-primary font-bold",
+      "h2": "text-2xl sm:text-3xl tracking-tight text-primary font-semibold",
+      "h3": "text-xl sm:text-2xl tracking-tight text-primary font-medium",
+      "body": "text-base leading-relaxed text-text_primary",
+      "labels": "text-xs tracking-[0.2em] uppercase text-text_secondary font-semibold"
+    }
+  },
+  "spacing_and_layout": {
+    "philosophy": "Generous Spacing, 'Control Room' grid with softened edges for approachability.",
+    "dashboard_grid": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6",
+    "card_style": "bg-surface rounded-xl border border-border/60 shadow-sm p-6 md:p-8 transition-all duration-200 hover:shadow-md",
+    "container": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8",
+    "header": "sticky top-0 z-50 backdrop-blur-xl bg-background/80 border-b border-border/40 py-4"
+  },
+  "components": {
+    "navigation": {
+      "style": "Glassmorphism header",
+      "features": "Must include a visible Desktop Role Switcher (RH, Manager, Cadre) as requested for the demo mode. Active role should be clearly highlighted using the primary color."
+    },
+    "radar_chart": {
+      "library": "recharts",
+      "usage": "To map the 'soft-skills radar'. Use a transparent polygon (e.g., fill: #5B7B7A, fillOpacity: 0.4) with a solid border for the individual, and a dashed gray line for the team average/benchmark. Essential for the 360° evaluation view."
+    },
+    "heatmap": {
+      "library": "Custom Tailwind Grid / Divs",
+      "usage": "For the HR Analytical Dashboard. A grid where rows are departments/roles and columns are soft skills (Communication, Leadership, etc.). Use color intensity (from very pale green to deep primary green) to show proficiency levels."
+    },
+    "kanban": {
+      "usage": "For the Individual Development Plan. Columns: 'Suggestions IA', 'En cours', 'Terminé'. Cards should be distinct, cardless look with left-border color accents indicating type (e.g., Training vs. Reading)."
+    },
+    "kudos_feed": {
+      "usage": "Peer recognition feed. Use organic shapes for badges, soft background colors for the cards (e.g., bg-surface_secondary), and an informal layout compared to the rigid analytics cards."
+    },
+    "forms": {
+      "usage": "For the 360° evaluation questionnaires. Use Shadcn customized components. Inputs should have subtle focus rings (focus:ring-2 focus:ring-secondary/50) and no hard black borders."
+    }
+  },
+  "motion_and_interaction": {
+    "hover_states": "All interactive elements must change state clearly. Buttons: hover:bg-primary_hover, cards: -translate-y-1 with increased shadow.",
+    "transitions": "Use specific properties: transition-all duration-200 ease-in-out.",
+    "entrance": "Staggered fade-in for dashboard widgets to prevent jarring loads."
+  },
+  "accessibility": {
+    "contrast": "Ensure text meets APCA standards. Deep green text on sand background is excellent.",
+    "testing": "All interactive elements (role switcher, evaluate buttons, navigation links) MUST include data-testid attributes (e.g., data-testid='role-switcher-rh')."
+  },
+  "icons_and_assets": {
+    "library": "lucide-react",
+    "image_urls": [
+      {
+        "url": "https://images.unsplash.com/photo-1517048676732-d65bc937f952?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzZ8MHwxfHNlYXJjaHwxfHxjb3Jwb3JhdGUlMjBwcm9mZXNzaW9uYWwlMjB0ZWFtJTIwbWVldGluZ3xlbnwwfHx8fDE3ODIxODgyNzV8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Corporate meeting, use for 'Resources' or 'Development Plan' header backgrounds",
+        "category": "hero_background"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1573164574572-cb89e39749b4?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzZ8MHwxfHNlYXJjaHwzfHxjb3Jwb3JhdGUlMjBwcm9mZXNzaW9uYWwlMjB0ZWFtJTIwbWVldGluZ3xlbnwwfHx8fDE3ODIxODgyNzV8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Collaborative discussion, use for 360° Evaluation or Kudos section context",
+        "category": "section_image"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1637995735729-c43250f1ef47",
+        "description": "Train on railway, use sparingly as subtle branding/context for the regional railway company",
+        "category": "brand_context"
+      }
+    ]
+  },
+  "instructions_to_main_agent": {
+    "1": "Strictly follow the color palette. DO NOT use generic purple or standard SaaS blue. Use the provided deep greens and terracotta accents.",
+    "2": "The entire interface MUST be in French.",
+    "3": "Implement a Demo Role Switcher in the top navigation bar. It should toggle the dashboard view between 'RH', 'Manager', and 'Cadre'.",
+    "4": "Use Recharts for the Soft Skills Radar Chart in the Collaborator Profile.",
+    "5": "Build a Heatmap for the HR Dashboard using a CSS Grid with varying background color opacities based on the data values.",
+    "6": "Ensure ALL interactive elements have data-testid attributes for testing.",
+    "7": "Do NOT use generic 'Card' components everywhere. Mix standard cards for data with cardless/flat designs for the Kudos feed or Kanban boards to create visual hierarchy.",
+    "8": "Apply liberal spacing (p-6 or p-8) inside containers with borders to prevent text collision."
+  }
+}
