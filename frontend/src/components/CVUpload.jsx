@@ -391,43 +391,62 @@ export default function CVUpload({ onEvaluationSubmitted }) {
                 Le fichier et le texte du CV ont été effacés. Ces scores sont <b>indicatifs</b> — ajustez chaque niveau avant de valider (art. 5).
               </div>
 
-              <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+              <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1 -mr-1">
                 {skillSuggestions.map(s => (
-                  <div key={s.skill_id} className="rounded-lg p-3 border"
-                       style={{ borderColor: "var(--border)", background: "white" }}
+                  <div key={s.skill_id}
+                       className="rounded-xl p-4 transition-all"
+                       style={{
+                         background: "var(--surface)",
+                         border: "1px solid var(--border)",
+                         boxShadow: "0 1px 3px rgba(44, 76, 59, 0.04)",
+                       }}
                        data-testid={`skill-suggest-${s.skill_id}`}>
-                    <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium" style={{ color: "var(--primary)" }}>
+                    <div className="flex items-start justify-between gap-3 mb-3 flex-wrap">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-semibold" style={{ color: "var(--primary)" }}>
                           {SKILL_NAME[s.skill_id] || s.skill_id}
-                        </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                              style={{ background: "#C86F531a", color: "var(--accent)" }}
-                              title="Score attribué par l'IA à partir du CV"
-                              data-testid={`ai-score-${s.skill_id}`}>
-                          IA : {s.ai_score}/5
-                        </span>
+                        </div>
+                        <p className="text-[11px] leading-relaxed mt-1 italic"
+                           style={{ color: "var(--text-secondary)" }}>
+                          « {s.rationale} »
+                        </p>
                       </div>
-                      <div className="flex gap-1 items-center">
-                        <span className="text-[10px] uppercase tracking-wider mr-1"
-                              style={{ color: "var(--text-secondary)" }}>Auto</span>
-                        {[1, 2, 3, 4, 5].map(v => (
-                          <button key={v}
-                                  data-testid={`suggest-score-${s.skill_id}-${v}`}
-                                  onClick={() => updateSkillScore(s.skill_id, v)}
-                                  className="w-7 h-7 rounded text-xs font-semibold transition-all"
-                                  style={{
-                                    background: s.self_score === v ? "var(--primary)" : "var(--surface-2)",
-                                    color: s.self_score === v ? "white" : "var(--text-secondary)",
-                                  }}>
-                            {v}
-                          </button>
-                        ))}
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full whitespace-nowrap"
+                           style={{ background: "#C86F531a" }}
+                           title="Score attribué par l'IA à partir du CV"
+                           data-testid={`ai-score-${s.skill_id}`}>
+                        <Brain className="w-3 h-3" style={{ color: "var(--accent)" }} />
+                        <span className="text-[11px] font-bold" style={{ color: "var(--accent)" }}>
+                          IA {s.ai_score}/5
+                        </span>
                       </div>
                     </div>
-                    <p className="text-[11px] leading-snug italic" style={{ color: "var(--text-secondary)" }}>
-                      « {s.rationale} »
-                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t"
+                         style={{ borderColor: "var(--border)" }}>
+                      <span className="text-[10px] uppercase tracking-widest font-semibold"
+                            style={{ color: "var(--text-secondary)" }}>
+                        Mon auto-évaluation
+                      </span>
+                      <div className="flex gap-1">
+                        {[1, 2, 3, 4, 5].map(v => {
+                          const active = s.self_score === v;
+                          return (
+                            <button key={v}
+                                    data-testid={`suggest-score-${s.skill_id}-${v}`}
+                                    onClick={() => updateSkillScore(s.skill_id, v)}
+                                    className="w-8 h-8 rounded-lg text-xs font-semibold transition-all"
+                                    style={{
+                                      background: active ? "var(--primary)" : "transparent",
+                                      color: active ? "white" : "var(--text-secondary)",
+                                      border: `1px solid ${active ? "var(--primary)" : "var(--border)"}`,
+                                      boxShadow: active ? "0 2px 6px rgba(44, 76, 59, 0.25)" : "none",
+                                    }}>
+                              {v}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
