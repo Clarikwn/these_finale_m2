@@ -6,23 +6,34 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Upload, ShieldCheck, FileText, Loader2, AlertTriangle, Trash2 } from "lucide-react";
-import { API } from "@/lib/api";
+import {
+  Upload, ShieldCheck, FileText, Loader2, AlertTriangle, Trash2,
+  Brain, ArrowRight, CheckCircle2,
+} from "lucide-react";
+import { API, submitEvaluation } from "@/lib/api";
 import { useRole } from "@/context/RoleContext";
 import { toast } from "sonner";
 
-export default function CVUpload() {
-  const { applyIdentity, identityOverride, clearIdentity } = useRole();
+export default function CVUpload({ onEvaluationSubmitted }) {
+  const { applyIdentity, identityOverride, clearIdentity, currentUserId } = useRole();
   const [open, setOpen] = useState(false);
-  const [step, setStep] = useState("consent"); // consent | uploading | review
+  // step: consent | uploading | review | skills-consent | skills-loading | skills-review
+  const [step, setStep] = useState("consent");
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState(null);
   const [parsed, setParsed] = useState({ prenom: "", nom: "", poste: "", warning: "" });
+  // Separate consent state for skill inference (charte art. 3 & 5)
+  const [skillsConsent, setSkillsConsent] = useState(false);
+  const [skillSuggestions, setSkillSuggestions] = useState([]);
+  const [skillsWarning, setSkillsWarning] = useState("");
   const inputRef = useRef();
 
   const reset = () => {
     setStep("consent"); setConsent(false); setFile(null);
     setParsed({ prenom: "", nom: "", poste: "", warning: "" });
+    setSkillsConsent(false);
+    setSkillSuggestions([]);
+    setSkillsWarning("");
   };
 
   const openDialog = () => { reset(); setOpen(true); };
@@ -52,16 +63,92 @@ export default function CVUpload() {
     }
   };
 
-  const validate = () => {
+  const applyIdentityOnly = () => {
     if (!parsed.prenom && !parsed.nom && !parsed.poste) {
       toast.error("Aucune donnée à appliquer");
       return;
     }
     applyIdentity(parsed);
-    toast.success("Identité mise à jour — CV non conservé (RGPD)", {
-      description: "Vous pouvez à tout moment supprimer ces données depuis le bouton dédié.",
-    });
+    toast.success("Identité mise à jour — CV non conservé (RGPD)");
     setOpen(false);
+  };
+
+  const goToSkillsConsent = () => {
+    if (!parsed.prenom && !parsed.nom && !parsed.poste) {
+      toast.error("Vérifiez d'abord votre identité");
+      return;
+    }
+    // Apply identity now, then move to skills consent
+    applyIdentity(parsed);
+    setStep("skills-consent");
+  };
+
+  const analyzeSkills = async () => {
+    if (!file) {
+      toast.error("Fichier introuvable — recommencez l'import");
+      return;
+    }
+    setStep("skills-loading");
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const res = await fetch(`${API}/cv/analyze-skills`, { method: "POST", body: form });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Erreur ${res.status}`);
+      }
+      const data = await res.json();
+      setSkillSuggestions(data.suggestions || []);
+      setSkillsWarning(data.warning || "");
+      // Discard the file from memory once processed
+      setFile(null);
+      setStep("skills-review");
+    } catch (e) {
+      toast.error("Analyse impossible : " + e.message);
+      setStep("review");
+    }
+  };
+
+  const updateSkillScore = (skill_id, score) => {
+    setSkillSuggestions(prev =>
+      prev.map(s => s.skill_id === skill_id ? { ...s, score } : s)
+    );
+  };
+
+  const saveSkillEvaluation = async () => {
+    const entries = skillSuggestions.map(s => ({
+      skill_id: s.skill_id,
+      score: s.score,
+      evaluator_type: "self",
+      evaluator_id: currentUserId,
+      comment: `[Auto-évaluation initiée depuis CV — validée par l'utilisateur] ${s.rationale || ""}`.slice(0, 300),
+    }));
+    try {
+      await submitEvaluation({
+        target_id: currentUserId,
+        evaluator_id: currentUserId,
+        evaluator_type: "self",
+        entries,
+      });
+      toast.success("Auto-évaluation enregistrée", {
+        description: `${entries.length} scores validés par vos soins. Vous restez libre de les modifier à tout moment.`,
+      });
+      setOpen(false);
+      onEvaluationSubmitted && onEvaluationSubmitted();
+    } catch (e) {
+      toast.error("Enregistrement échoué : " + (e.response?.data?.detail || e.message));
+    }
+  };
+
+  const SKILL_NAME = {
+    communication: "Communication",
+    leadership: "Leadership",
+    intelligence_emotionnelle: "Intelligence émotionnelle",
+    gestion_conflits: "Gestion des conflits",
+    adaptabilite: "Adaptabilité",
+    esprit_critique: "Esprit critique",
+    collaboration: "Collaboration",
+    vision_strategique: "Vision stratégique",
   };
 
   return (
@@ -83,12 +170,13 @@ export default function CVUpload() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" data-testid="cv-dialog">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="cv-dialog">
           <DialogHeader>
             <DialogTitle className="font-display flex items-center gap-2"
                          style={{ color: "var(--primary)" }}>
               <ShieldCheck className="w-5 h-5" style={{ color: "var(--success)" }} />
-              Chargement de CV — RGPD
+              {step.startsWith("skills") ? "Analyse soft-skills — consentement séparé"
+                                          : "Chargement de CV — RGPD"}
             </DialogTitle>
             <DialogDescription>
               Conforme à la charte SNCF (art. 2, 3, 5, 7) et au RGPD.
@@ -103,11 +191,11 @@ export default function CVUpload() {
                   Ce qui va se passer, précisément :
                 </p>
                 <ul className="space-y-1.5 text-[13px] leading-relaxed">
-                  <li>• Votre CV est traité <b>en mémoire uniquement</b>, jamais stocké sur nos serveurs (art. 2 &amp; 7).</li>
-                  <li>• Nous extrayons <b>uniquement 3 champs</b> : prénom, nom, poste occupé — principe de <b>minimisation</b> (art. 7).</li>
+                  <li>• Votre CV est traité <b>en mémoire uniquement</b>, jamais stocké (art. 2 &amp; 7).</li>
+                  <li>• Nous extrayons <b>uniquement 3 champs</b> : prénom, nom, poste — <b>minimisation</b> (art. 7).</li>
                   <li>• Aucune donnée sensible (email, téléphone, expériences, photo) n'est conservée (art. 7).</li>
                   <li>• Vous pouvez <b>rectifier ou supprimer</b> ces informations à tout moment (art. 3).</li>
-                  <li>• L'outil n'automatise <b>aucune décision RH</b> ; les résultats restent un support de dialogue (art. 5).</li>
+                  <li>• L'outil n'automatise <b>aucune décision RH</b> (art. 5).</li>
                 </ul>
               </div>
 
@@ -116,7 +204,7 @@ export default function CVUpload() {
                           onCheckedChange={setConsent} data-testid="rgpd-consent" />
                 <label htmlFor="rgpd-consent" className="text-sm leading-snug cursor-pointer"
                        style={{ color: "var(--text-primary)" }}>
-                  Je comprends et j'accepte le traitement de mon CV dans les conditions ci-dessus.
+                  Je comprends et j'accepte le traitement de mon CV dans ces conditions.
                 </label>
               </div>
 
@@ -144,9 +232,7 @@ export default function CVUpload() {
               <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
                 Extraction sécurisée en cours…
               </p>
-              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                {file?.name}
-              </p>
+              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{file?.name}</p>
             </div>
           )}
 
@@ -184,15 +270,149 @@ export default function CVUpload() {
               </div>
               <div className="text-[11px] leading-snug"
                    style={{ color: "var(--text-secondary)" }}>
-                Le fichier CV a déjà été effacé de la mémoire. Seuls ces 3 champs subsisteront, en session locale, jusqu'à votre déconnexion ou clic sur « supprimer ».
+                Le fichier CV a déjà été effacé de la mémoire. Seuls ces 3 champs subsisteront, en session locale, jusqu'à votre déconnexion.
               </div>
+
+              {/* Optional next step: skills analysis with SEPARATE consent */}
+              <div className="rounded-xl p-4 border-2 border-dashed"
+                   style={{ borderColor: "var(--accent)", background: "#C86F5310" }}>
+                <div className="flex items-start gap-2 mb-2">
+                  <Brain className="w-5 h-5 shrink-0 mt-0.5" style={{ color: "var(--accent)" }} />
+                  <div>
+                    <p className="text-sm font-semibold" style={{ color: "var(--primary)" }}>
+                      Aller plus loin : suggestion de scores d'auto-évaluation
+                    </p>
+                    <p className="text-[12px] mt-1" style={{ color: "var(--text-secondary)" }}>
+                      Traitement supplémentaire &amp; optionnel. Un consentement séparé vous sera demandé (art. 3 &amp; 5).
+                    </p>
+                  </div>
+                </div>
+                <Button data-testid="cv-goto-skills"
+                        variant="outline" size="sm" onClick={goToSkillsConsent}
+                        className="w-full mt-2 border-[color:var(--accent)] text-[color:var(--accent)] hover:bg-[color:var(--accent)] hover:text-white">
+                  Continuer vers l'analyse soft-skills <ArrowRight className="w-4 h-4 ml-2" />
+                </Button>
+              </div>
+
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setStep("consent")}>Retour</Button>
                 <Button data-testid="cv-apply"
-                        onClick={validate}
+                        onClick={applyIdentityOnly}
                         style={{ background: "var(--primary)", color: "white" }}
                         className="hover:opacity-90">
-                  Appliquer à mon profil
+                  Appliquer l'identité uniquement
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+
+          {step === "skills-consent" && (
+            <div className="space-y-4">
+              <div className="rounded-xl p-4 text-sm space-y-2"
+                   style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>
+                <p className="font-semibold flex items-center gap-2" style={{ color: "var(--primary)" }}>
+                  <Brain className="w-4 h-4" style={{ color: "var(--accent)" }} />
+                  Consentement séparé — Analyse soft-skills
+                </p>
+                <ul className="space-y-1.5 text-[13px] leading-relaxed">
+                  <li>• Votre CV sera analysé une seconde fois par IA (Claude), <b>en mémoire uniquement</b>.</li>
+                  <li>• L'IA propose <b>uniquement</b> 8 scores indicatifs (1-5) + une courte justification.</li>
+                  <li>• <b>Aucune décision automatique</b> : vous devrez <b>relire, ajuster puis valider</b> (art. 5).</li>
+                  <li>• Ces scores deviennent votre <b>auto-évaluation</b>. Vous pouvez les modifier à tout moment.</li>
+                  <li>• Le texte du CV est <b>immédiatement effacé</b> après analyse (art. 3 &amp; 7).</li>
+                  <li>• L'évaluation ne sera <b>jamais</b> utilisée pour sanctionner un collaborateur (art. 1).</li>
+                </ul>
+              </div>
+
+              <div className="flex items-start gap-2">
+                <Checkbox id="skills-consent" checked={skillsConsent}
+                          onCheckedChange={setSkillsConsent} data-testid="skills-consent" />
+                <label htmlFor="skills-consent" className="text-sm leading-snug cursor-pointer"
+                       style={{ color: "var(--text-primary)" }}>
+                  Je consens expressément à cette analyse complémentaire de mon CV pour proposer des scores initiaux.
+                </label>
+              </div>
+
+              <DialogFooter>
+                <Button variant="ghost" onClick={() => setStep("review")}>Retour</Button>
+                <Button data-testid="skills-start"
+                        disabled={!skillsConsent}
+                        onClick={analyzeSkills}
+                        style={{ background: "var(--accent)", color: "white" }}
+                        className="hover:opacity-90 disabled:opacity-40">
+                  <Brain className="w-4 h-4 mr-2" />
+                  Lancer l'analyse
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+
+          {step === "skills-loading" && (
+            <div className="py-10 flex flex-col items-center gap-3">
+              <Loader2 className="w-8 h-8 animate-spin" style={{ color: "var(--accent)" }} />
+              <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                Analyse des soft-skills en cours…
+              </p>
+              <p className="text-xs text-center max-w-xs" style={{ color: "var(--text-secondary)" }}>
+                Traitement sécurisé — le CV sera effacé dès la réponse reçue.
+              </p>
+            </div>
+          )}
+
+          {step === "skills-review" && (
+            <div className="space-y-4">
+              {skillsWarning && (
+                <div className="flex items-start gap-2 rounded-xl p-3 text-sm"
+                     style={{ background: "#DDA77B26", color: "#8a5a2d" }}>
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{skillsWarning}</span>
+                </div>
+              )}
+              <div className="rounded-xl p-3 text-[12px] leading-snug"
+                   style={{ background: "#4A6B531a", color: "var(--success)" }}>
+                <CheckCircle2 className="w-4 h-4 inline mr-1 -mt-0.5" />
+                Le fichier et le texte du CV ont été effacés. Ces scores sont <b>indicatifs</b> — ajustez chaque niveau avant de valider (art. 5).
+              </div>
+
+              <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                {skillSuggestions.map(s => (
+                  <div key={s.skill_id} className="rounded-lg p-3 border"
+                       style={{ borderColor: "var(--border)", background: "white" }}
+                       data-testid={`skill-suggest-${s.skill_id}`}>
+                    <div className="flex justify-between items-center mb-1.5">
+                      <span className="text-sm font-medium" style={{ color: "var(--primary)" }}>
+                        {SKILL_NAME[s.skill_id] || s.skill_id}
+                      </span>
+                      <div className="flex gap-1">
+                        {[1, 2, 3, 4, 5].map(v => (
+                          <button key={v}
+                                  data-testid={`suggest-score-${s.skill_id}-${v}`}
+                                  onClick={() => updateSkillScore(s.skill_id, v)}
+                                  className="w-7 h-7 rounded text-xs font-semibold transition-all"
+                                  style={{
+                                    background: s.score === v ? "var(--primary)" : "var(--surface-2)",
+                                    color: s.score === v ? "white" : "var(--text-secondary)",
+                                  }}>
+                            {v}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-[11px] leading-snug italic" style={{ color: "var(--text-secondary)" }}>
+                      « {s.rationale} »
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <DialogFooter>
+                <Button variant="ghost" onClick={() => setOpen(false)}>Ne pas enregistrer</Button>
+                <Button data-testid="skills-save"
+                        onClick={saveSkillEvaluation}
+                        style={{ background: "var(--primary)", color: "white" }}
+                        className="hover:opacity-90">
+                  <CheckCircle2 className="w-4 h-4 mr-2" />
+                  Valider mon auto-évaluation
                 </Button>
               </DialogFooter>
             </div>

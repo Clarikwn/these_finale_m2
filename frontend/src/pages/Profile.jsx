@@ -15,6 +15,11 @@ export default function Profile() {
   const [synth, setSynth] = useState("");
   const [loadingAI, setLoadingAI] = useState(false);
 
+  const loadEvaluations = async () => {
+    const evals = await getEvaluations(currentUserId);
+    setData(evals);
+  };
+
   useEffect(() => {
     (async () => {
       const [users, evals] = await Promise.all([getUsers(), getEvaluations(currentUserId)]);
@@ -68,7 +73,7 @@ export default function Profile() {
             )}
           </div>
           <div className="flex items-center gap-2">
-            <CVUpload />
+            <CVUpload onEvaluationSubmitted={loadEvaluations} />
             <Button data-testid="ai-synthesis-btn" onClick={runAI} disabled={loadingAI}
                     style={{ background: "var(--accent)", color: "white" }}
                     className="hover:opacity-90">
