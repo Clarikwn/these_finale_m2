@@ -1,8 +1,11 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import io
+import re
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -424,6 +427,137 @@ async def ai_dev_suggestions(payload: AISuggestRequest):
     except Exception:
         logger.warning("Could not parse AI suggestions JSON, returning raw text")
     return {"suggestions": suggestions, "raw": text}
+
+
+# ---------------- CV upload (RGPD compliant) ----------------
+class CVParseResult(BaseModel):
+    prenom: Optional[str] = None
+    nom: Optional[str] = None
+    poste: Optional[str] = None
+    warning: Optional[str] = None
+
+
+def _extract_text_from_pdf(data: bytes) -> str:
+    try:
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            pages = pdf.pages[:2]
+            text = "\n".join((p.extract_text() or "") for p in pages)
+        return text[:6000]
+    except Exception as e:
+        logger.warning(f"PDF extraction failed: {e}")
+        return ""
+
+
+def _extract_text_from_docx(data: bytes) -> str:
+    try:
+        import docx
+        doc = docx.Document(io.BytesIO(data))
+        text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+        return text[:6000]
+    except Exception as e:
+        logger.warning(f"DOCX extraction failed: {e}")
+        return ""
+
+
+def _fallback_parse(text: str) -> Dict[str, Optional[str]]:
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    prenom = nom = poste = None
+    for ln in lines[:8]:
+        m = re.match(
+            r"^([A-ZÉÈÊÀÂÇÎÔÛ][a-zéèêàâçîôû\-]+)\s+([A-ZÉÈÊÀÂÇÎÔÛ][A-Za-zéèêàâçîôû\-]+)\s*$",
+            ln,
+        )
+        if m:
+            prenom, nom = m.group(1), m.group(2)
+            break
+    keywords = ["chef", "responsable", "ingénieur", "directeur", "manager",
+                "coordinat", "cheffe", "directrice", "cadre", "consultant",
+                "chargée", "chargé", "pilote"]
+    for ln in lines[:15]:
+        if any(k in ln.lower() for k in keywords):
+            poste = ln[:120]
+            break
+    return {"prenom": prenom, "nom": nom, "poste": poste}
+
+
+async def _llm_parse_cv(text: str) -> Dict[str, Optional[str]]:
+    """Use Claude Sonnet to extract STRICTLY 3 fields — data minimization per RGPD."""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+    except ImportError:
+        return {}
+
+    system = ("Tu es un extracteur strict. Tu extrais uniquement 3 champs "
+              "à partir d'un texte de CV, dans le strict respect de la minimisation RGPD. "
+              "Tu réponds exclusivement en JSON valide, sans texte autour.")
+    prompt = (
+        "Extrait UNIQUEMENT ces 3 champs du texte ci-dessous :\n"
+        "- prenom (string)\n- nom (string)\n"
+        "- poste (string, titre du poste actuel ou le plus récent)\n\n"
+        "N'inclue AUCUNE autre information (pas d'email, téléphone, adresse, "
+        "date de naissance, photo, ni expérience détaillée). "
+        'Format : {"prenom":"...","nom":"...","poste":"..."}\n\n'
+        f"TEXTE CV :\n{text[:4000]}"
+    )
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"cv-{uuid.uuid4()}",
+            system_message=system,
+        ).with_model("anthropic", "claude-sonnet-4-6")
+        resp = await chat.send_message(UserMessage(text=prompt))
+        raw = resp if isinstance(resp, str) else getattr(resp, "content", str(resp))
+        m = re.search(r"\{.*\}", raw, re.DOTALL)
+        if m:
+            data = json.loads(m.group(0))
+            return {"prenom": data.get("prenom"), "nom": data.get("nom"), "poste": data.get("poste")}
+    except Exception as e:
+        logger.warning(f"LLM CV parse failed: {e}")
+    return {}
+
+
+@api_router.post("/cv/parse", response_model=CVParseResult)
+async def parse_cv(file: UploadFile = File(...)):
+    """
+    RGPD-compliant CV parsing:
+    - In-memory only, no disk/DB write (charte art. 2, 7).
+    - Extracts strictly 3 fields (minimisation, art. 7).
+    - Full text discarded before returning (rétention limitée, art. 3).
+    """
+    if not file.filename:
+        raise HTTPException(400, "Nom de fichier manquant")
+    fname_lower = file.filename.lower()
+    if not fname_lower.endswith((".pdf", ".docx")):
+        raise HTTPException(400, "Format non supporté (PDF ou DOCX uniquement)")
+
+    data = await file.read()
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Fichier trop volumineux (max 5 Mo)")
+
+    text = _extract_text_from_docx(data) if fname_lower.endswith(".docx") else _extract_text_from_pdf(data)
+    del data  # release raw bytes immediately
+
+    if not text.strip():
+        raise HTTPException(422, "Impossible d'extraire le texte du CV")
+
+    result = await _llm_parse_cv(text)
+    if not any(result.get(k) for k in ("prenom", "nom", "poste")):
+        result = _fallback_parse(text)
+
+    warning = None
+    if not (result.get("prenom") and result.get("nom")):
+        warning = ("Identité partiellement détectée. Vous pouvez rectifier avant validation "
+                   "(droit de rectification RGPD, article 3).")
+
+    del text  # discard raw extracted text
+
+    return CVParseResult(
+        prenom=result.get("prenom"),
+        nom=result.get("nom"),
+        poste=result.get("poste"),
+        warning=warning,
+    )
 
 
 app.include_router(api_router)

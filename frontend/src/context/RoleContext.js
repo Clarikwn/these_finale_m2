@@ -1,13 +1,28 @@
-import { createContext, useContext, useState, useMemo } from "react";
+import { createContext, useContext, useState, useMemo, useCallback } from "react";
 import { ROLE_USER } from "@/lib/api";
 
 const RoleContext = createContext(null);
 
 export const RoleProvider = ({ children }) => {
   const [role, setRole] = useState("Cadre");
-  const value = useMemo(() => ({
-    role, setRole, currentUserId: ROLE_USER[role],
-  }), [role]);
+  // In-memory only — never persisted (RGPD art. 3 & 7 — data minimization + limited retention)
+  const [identityOverride, setIdentityOverride] = useState(null);
+
+  const applyIdentity = useCallback(
+    ({ prenom, nom, poste }) =>
+      setIdentityOverride({ prenom, nom, poste, imported_at: new Date().toISOString() }),
+    []
+  );
+  const clearIdentity = useCallback(() => setIdentityOverride(null), []);
+
+  const value = useMemo(
+    () => ({
+      role, setRole,
+      currentUserId: ROLE_USER[role],
+      identityOverride, applyIdentity, clearIdentity,
+    }),
+    [role, identityOverride, applyIdentity, clearIdentity]
+  );
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 };
 

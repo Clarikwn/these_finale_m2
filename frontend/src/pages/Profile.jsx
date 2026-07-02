@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { useRole } from "@/context/RoleContext";
 import { getEvaluations, getUsers, aiSynthesis } from "@/lib/api";
 import SkillRadar from "@/components/SkillRadar";
+import CVUpload from "@/components/CVUpload";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Sparkles, TrendingUp, AlertCircle, Eye, Award, Loader2 } from "lucide-react";
+import { Sparkles, TrendingUp, AlertCircle, Eye, Award, Loader2, FileCheck2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Profile() {
-  const { currentUserId } = useRole();
+  const { currentUserId, identityOverride } = useRole();
   const [user, setUser] = useState(null);
   const [data, setData] = useState(null);
   const [synth, setSynth] = useState("");
@@ -38,6 +39,12 @@ export default function Profile() {
 
   if (!user || !data) return <Skeleton />;
 
+  // RGPD: identity override applied only in-session, never persisted
+  const displayName = identityOverride
+    ? `${identityOverride.prenom || ""} ${identityOverride.nom || ""}`.trim() || user.name
+    : user.name;
+  const displayTitle = identityOverride?.poste || user.title;
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       {/* Hero */}
@@ -45,19 +52,30 @@ export default function Profile() {
         <div className="label-eyebrow mb-2">Mon profil soft-skills</div>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="text-4xl sm:text-5xl font-bold font-display" style={{ color: "var(--primary)" }}>
-              {user.name}
+            <h1 data-testid="profile-name" className="text-4xl sm:text-5xl font-bold font-display" style={{ color: "var(--primary)" }}>
+              {displayName}
             </h1>
-            <p className="mt-2 text-base" style={{ color: "var(--text-secondary)" }}>
-              {user.title} · {user.department}
+            <p data-testid="profile-title" className="mt-2 text-base" style={{ color: "var(--text-secondary)" }}>
+              {displayTitle} · {user.department}
             </p>
+            {identityOverride && (
+              <div className="mt-3 inline-flex items-center gap-2 text-xs px-3 py-1.5 rounded-full"
+                   style={{ background: "#4A6B5322", color: "var(--success)" }}
+                   data-testid="cv-imported-badge">
+                <FileCheck2 className="w-3.5 h-3.5" />
+                Identité importée depuis votre CV — en session uniquement (non stockée)
+              </div>
+            )}
           </div>
-          <Button data-testid="ai-synthesis-btn" onClick={runAI} disabled={loadingAI}
-                  style={{ background: "var(--accent)", color: "white" }}
-                  className="hover:opacity-90">
-            {loadingAI ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
-            Synthèse IA
-          </Button>
+          <div className="flex items-center gap-2">
+            <CVUpload />
+            <Button data-testid="ai-synthesis-btn" onClick={runAI} disabled={loadingAI}
+                    style={{ background: "var(--accent)", color: "white" }}
+                    className="hover:opacity-90">
+              {loadingAI ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
+              Synthèse IA
+            </Button>
+          </div>
         </div>
       </section>
 
