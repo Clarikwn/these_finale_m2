@@ -10,12 +10,12 @@ import {
   Upload, ShieldCheck, FileText, Loader2, AlertTriangle, Trash2,
   Brain, ArrowRight, CheckCircle2,
 } from "lucide-react";
-import { API, submitEvaluation } from "@/lib/api";
+import { API, submitEvaluation, buildEvaluationFromSuggestions } from "@/lib/api";
 import { useRole } from "@/context/RoleContext";
 import { toast } from "sonner";
 
 export default function CVUpload({ onEvaluationSubmitted }) {
-  const { applyIdentity, identityOverride, clearIdentity, currentUserId } = useRole();
+  const { applyIdentity, identityOverride, clearIdentity, currentUserId, applyEvaluation } = useRole();
   const [open, setOpen] = useState(false);
   // step: consent | uploading | review | skills-consent | skills-loading | skills-review
   const [step, setStep] = useState("consent");
@@ -98,7 +98,14 @@ export default function CVUpload({ onEvaluationSubmitted }) {
         throw new Error(err.detail || `Erreur ${res.status}`);
       }
       const data = await res.json();
-      setSkillSuggestions(data.suggestions || []);
+      // Store both AI's original score and the user's editable self score (init = AI score)
+      const enriched = (data.suggestions || []).map(s => ({
+        skill_id: s.skill_id,
+        ai_score: s.score,
+        self_score: s.score,
+        rationale: s.rationale,
+      }));
+      setSkillSuggestions(enriched);
       setSkillsWarning(data.warning || "");
       // Discard the file from memory once processed
       setFile(null);
@@ -111,14 +118,20 @@ export default function CVUpload({ onEvaluationSubmitted }) {
 
   const updateSkillScore = (skill_id, score) => {
     setSkillSuggestions(prev =>
-      prev.map(s => s.skill_id === skill_id ? { ...s, score } : s)
+      prev.map(s => s.skill_id === skill_id ? { ...s, self_score: score } : s)
     );
   };
 
   const saveSkillEvaluation = async () => {
+    // Build FULL 360° radar override — self (user-adjusted) + ai (LLM score)
+    // — kept in-memory only, session-scoped (RGPD art. 3 & 7)
+    const fullEvaluation = buildEvaluationFromSuggestions(skillSuggestions);
+    applyEvaluation(fullEvaluation);
+
+    // Persist just the self scores as an evaluation record (traceable, art. 3)
     const entries = skillSuggestions.map(s => ({
       skill_id: s.skill_id,
-      score: s.score,
+      score: s.self_score,
       evaluator_type: "self",
       evaluator_id: currentUserId,
       comment: `[Auto-évaluation initiée depuis CV — validée par l'utilisateur] ${s.rationale || ""}`.slice(0, 300),
@@ -130,13 +143,17 @@ export default function CVUpload({ onEvaluationSubmitted }) {
         evaluator_type: "self",
         entries,
       });
-      toast.success("Auto-évaluation enregistrée", {
-        description: `${entries.length} scores validés par vos soins. Vous restez libre de les modifier à tout moment.`,
+      toast.success("Grille appliquée : auto-évaluation + évaluation par l'IA", {
+        description: "La comparaison avant/après CV est disponible sur votre profil.",
       });
       setOpen(false);
       onEvaluationSubmitted && onEvaluationSubmitted();
     } catch (e) {
-      toast.error("Enregistrement échoué : " + (e.response?.data?.detail || e.message));
+      toast.info("Grille appliquée (en session)", {
+        description: "Sauvegarde serveur indisponible mais votre profil reste actif.",
+      });
+      setOpen(false);
+      onEvaluationSubmitted && onEvaluationSubmitted();
     }
   };
 
@@ -379,19 +396,29 @@ export default function CVUpload({ onEvaluationSubmitted }) {
                   <div key={s.skill_id} className="rounded-lg p-3 border"
                        style={{ borderColor: "var(--border)", background: "white" }}
                        data-testid={`skill-suggest-${s.skill_id}`}>
-                    <div className="flex justify-between items-center mb-1.5">
-                      <span className="text-sm font-medium" style={{ color: "var(--primary)" }}>
-                        {SKILL_NAME[s.skill_id] || s.skill_id}
-                      </span>
-                      <div className="flex gap-1">
+                    <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium" style={{ color: "var(--primary)" }}>
+                          {SKILL_NAME[s.skill_id] || s.skill_id}
+                        </span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                              style={{ background: "#C86F531a", color: "var(--accent)" }}
+                              title="Score attribué par l'IA à partir du CV"
+                              data-testid={`ai-score-${s.skill_id}`}>
+                          IA : {s.ai_score}/5
+                        </span>
+                      </div>
+                      <div className="flex gap-1 items-center">
+                        <span className="text-[10px] uppercase tracking-wider mr-1"
+                              style={{ color: "var(--text-secondary)" }}>Auto</span>
                         {[1, 2, 3, 4, 5].map(v => (
                           <button key={v}
                                   data-testid={`suggest-score-${s.skill_id}-${v}`}
                                   onClick={() => updateSkillScore(s.skill_id, v)}
                                   className="w-7 h-7 rounded text-xs font-semibold transition-all"
                                   style={{
-                                    background: s.score === v ? "var(--primary)" : "var(--surface-2)",
-                                    color: s.score === v ? "white" : "var(--text-secondary)",
+                                    background: s.self_score === v ? "var(--primary)" : "var(--surface-2)",
+                                    color: s.self_score === v ? "white" : "var(--text-secondary)",
                                   }}>
                             {v}
                           </button>

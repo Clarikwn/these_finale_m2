@@ -32,6 +32,42 @@ export const SKILL_META = {
   vision_strategique: { color: "#C86F53", icon: "Target" },
 };
 
+const SKILL_NAMES = {
+  communication: "Communication",
+  leadership: "Leadership",
+  intelligence_emotionnelle: "Intelligence émotionnelle",
+  gestion_conflits: "Gestion des conflits",
+  adaptabilite: "Adaptabilité",
+  esprit_critique: "Esprit critique",
+  collaboration: "Collaboration",
+  vision_strategique: "Vision stratégique",
+};
+
+/**
+ * Build a full evaluation payload (radar + insights) from CV-derived AI evaluations.
+ * Each suggestion carries: skill_id, ai_score (LLM's evaluation), self_score (user's validated),
+ * rationale. In-memory only (RGPD art. 3 & 7).
+ */
+export function buildEvaluationFromSuggestions(suggestions) {
+  const radar = suggestions.map(s => ({
+    skill_id: s.skill_id,
+    skill_name: SKILL_NAMES[s.skill_id] || s.skill_id,
+    self: s.self_score ?? s.score,
+    ai: s.ai_score ?? s.score,
+    rationale: s.rationale || "",
+    // Kept for backward compatibility with existing components
+    others_avg: s.ai_score ?? s.score,
+  }));
+  const scored = radar.filter(r => r.ai != null);
+  const strengths = [...scored].sort((a, b) => b.ai - a.ai).slice(0, 3);
+  const gaps = [...scored].sort((a, b) => a.ai - b.ai).slice(0, 3);
+  // Blind spots: self significantly higher than AI
+  const blind_spots = radar.filter(r => r.self != null && r.ai != null && r.self - r.ai >= 1);
+  // Hidden strengths: AI significantly higher than self
+  const hidden_strengths = radar.filter(r => r.self != null && r.ai != null && r.ai - r.self >= 1);
+  return { radar, strengths, gaps, blind_spots, hidden_strengths, source: "cv" };
+}
+
 export const TYPE_META = {
   formation: { label: "Formation", color: "#2C4C3B" },
   lecture: { label: "Lecture", color: "#5B7B7A" },

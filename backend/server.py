@@ -563,7 +563,7 @@ async def parse_cv(file: UploadFile = File(...)):
 # ---------------- CV → skill suggestions (separate consent) ----------------
 class SkillSuggestion(BaseModel):
     skill_id: str
-    score: int
+    score: int  # AI's evaluation of the person on this skill (from CV)
     rationale: str
 
 class SkillSuggestionsResult(BaseModel):
@@ -572,9 +572,9 @@ class SkillSuggestionsResult(BaseModel):
 
 
 async def _llm_suggest_skills(text: str) -> List[Dict[str, Any]]:
-    """Suggests initial self-evaluation scores from CV content.
-    Data minimization: only 8 scores + short rationales are returned.
-    Non-automation: results MUST be reviewed by the collaborator (art. 5)."""
+    """L'IA évalue la personne sur chaque soft-skill à partir de son CV.
+    - Un seul score IA par compétence (1-5) + justification factuelle.
+    - Doit être validé par l'humain (charte art. 5)."""
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
     except ImportError:
@@ -582,19 +582,19 @@ async def _llm_suggest_skills(text: str) -> List[Dict[str, Any]]:
 
     skills_list = "\n".join(f"- {s['id']} ({s['name']}) : {s['description']}" for s in SKILLS)
     system = (
-        "Tu es un consultant RH bienveillant, spécialisé dans l'évaluation des soft-skills "
-        "des cadres du secteur ferroviaire. Tu proposes UNIQUEMENT des scores indicatifs, "
-        "à valider par l'humain (charte art. 5). Tu écris en français et tu réponds strictement en JSON."
+        "Tu es un évaluateur RH expert, bienveillant, spécialisé dans les soft-skills "
+        "des cadres du secteur ferroviaire. Tu attribues des scores indicatifs à valider "
+        "par l'humain (charte art. 5). Tu écris en français et tu réponds strictement en JSON valide."
     )
     prompt = (
-        "À partir du texte de CV ci-dessous, propose un score indicatif de 1 à 5 "
-        "pour CHACUNE des 8 soft-skills listées, avec une justification courte "
-        "(≤120 caractères) fondée sur des éléments du parcours.\n\n"
+        "À partir du CV ci-dessous, ÉVALUE la personne sur CHACUNE des 8 soft-skills : "
+        "attribue un score IA de 1 à 5 avec une justification courte (≤130 caractères) "
+        "fondée sur des éléments concrets du parcours (missions, responsabilités, durée, secteurs).\n\n"
         f"SOFT-SKILLS :\n{skills_list}\n\n"
-        "IMPORTANT :\n"
-        "- Base-toi uniquement sur des indices observables (missions, responsabilités, "
-        "durée dans un poste, secteurs traversés).\n"
-        "- Reste modéré : un CV ne suffit pas à conclure — indique 3 par défaut si aucun signal.\n"
+        "RÈGLES :\n"
+        "- Reste modéré et argumenté : appuie-toi uniquement sur ce qui est explicitement dans le CV.\n"
+        "- Si aucun signal clair : score 3 avec justification 'Signal insuffisant dans le CV'.\n"
+        "- Personnalise vraiment : deux CV différents doivent produire des évaluations différentes.\n"
         "- Ne mentionne ni email, ni téléphone, ni adresse dans les justifications.\n\n"
         f"TEXTE CV :\n{text[:4500]}\n\n"
         'Réponds STRICTEMENT au format JSON : '
@@ -626,12 +626,19 @@ def _fallback_skills() -> List[Dict[str, Any]]:
     ]
 
 
+def _clamp(n: Any) -> int:
+    try:
+        return max(1, min(5, int(n)))
+    except Exception:
+        return 3
+
+
 @api_router.post("/cv/analyze-skills", response_model=SkillSuggestionsResult)
 async def analyze_cv_skills(file: UploadFile = File(...)):
     """
     Separate endpoint with its own consent flow (charte art. 3 & 5).
     - In-memory only, no disk/DB write.
-    - Returns 8 suggested scores + rationales — INDICATIFS, à valider par l'utilisateur.
+    - Returns 8 AI-scored evaluations + rationales — INDICATIFS, à valider.
     - Full text and file discarded immediately after processing.
     """
     if not file.filename:
@@ -657,23 +664,24 @@ async def analyze_cv_skills(file: UploadFile = File(...)):
         warning = ("Analyse IA indisponible — scores par défaut proposés. "
                    "Merci de renseigner vous-même votre auto-évaluation (art. 5).")
     else:
-        # Ensure every skill is covered (data completeness, but conservative fill)
-        covered = {s["skill_id"] for s in suggestions}
+        covered = {s.get("skill_id") for s in suggestions}
         for s in SKILLS:
             if s["id"] not in covered:
                 suggestions.append({"skill_id": s["id"], "score": 3,
                                      "rationale": "Non identifié dans le CV — score neutre."})
-        # Clamp scores 1..5
-        for s in suggestions:
-            try:
-                s["score"] = max(1, min(5, int(s["score"])))
-            except Exception:
-                s["score"] = 3
+
+    normalized: List[Dict[str, Any]] = []
+    for s in suggestions:
+        normalized.append({
+            "skill_id": s.get("skill_id"),
+            "score": _clamp(s.get("score", 3)),
+            "rationale": (s.get("rationale") or "")[:200],
+        })
 
     del text
 
     return SkillSuggestionsResult(
-        suggestions=[SkillSuggestion(**s) for s in suggestions],
+        suggestions=[SkillSuggestion(**s) for s in normalized],
         warning=warning,
     )
 

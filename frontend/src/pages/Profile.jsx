@@ -3,31 +3,35 @@ import { useRole } from "@/context/RoleContext";
 import { getEvaluations, getUsers, aiSynthesis } from "@/lib/api";
 import SkillRadar from "@/components/SkillRadar";
 import CVUpload from "@/components/CVUpload";
+import ComparisonSection from "@/components/ComparisonSection";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sparkles, TrendingUp, AlertCircle, Eye, Award, Loader2, FileCheck2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Profile() {
-  const { currentUserId, identityOverride } = useRole();
+  const { currentUserId, identityOverride, evaluationOverride } = useRole();
   const [user, setUser] = useState(null);
-  const [data, setData] = useState(null);
+  const [apiData, setApiData] = useState(null);
   const [synth, setSynth] = useState("");
   const [loadingAI, setLoadingAI] = useState(false);
 
   const loadEvaluations = async () => {
     const evals = await getEvaluations(currentUserId);
-    setData(evals);
+    setApiData(evals);
   };
 
   useEffect(() => {
     (async () => {
       const [users, evals] = await Promise.all([getUsers(), getEvaluations(currentUserId)]);
       setUser(users.find(u => u.id === currentUserId));
-      setData(evals);
+      setApiData(evals);
       setSynth("");
     })();
   }, [currentUserId]);
+
+  // CV-based override takes precedence — unique 360° per imported CV (in-memory only, art. 3 & 7)
+  const data = evaluationOverride || apiData;
 
   const runAI = async () => {
     setLoadingAI(true);
@@ -71,6 +75,14 @@ export default function Profile() {
                 Identité importée depuis votre CV — en session uniquement (non stockée)
               </div>
             )}
+            {evaluationOverride && (
+              <div className="mt-2 inline-flex items-center gap-2 text-xs px-3 py-1.5 rounded-full ml-0 md:ml-2"
+                   style={{ background: "#C86F5322", color: "var(--accent)" }}
+                   data-testid="cv-evaluation-badge">
+                <FileCheck2 className="w-3.5 h-3.5" />
+                Grille 360° personnalisée à partir de votre CV
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <CVUpload onEvaluationSubmitted={loadEvaluations} />
@@ -95,7 +107,7 @@ export default function Profile() {
               Échelle 1–5
             </div>
           </div>
-          <SkillRadar radar={data.radar} />
+          <SkillRadar radar={data.radar} hasAI={!!evaluationOverride} />
         </div>
 
         <div className="space-y-4">
@@ -109,12 +121,21 @@ export default function Profile() {
       {/* Blind spots & hidden strengths */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-6 fade-up" style={{ animationDelay: "0.1s" }}>
         <BlindCard icon={<Eye className="w-5 h-5" />} title="Angles morts"
-                   subtitle="Ce que vous notez plus haut que les autres"
+                   subtitle={evaluationOverride
+                     ? "Ce que vous notez plus haut que l'IA"
+                     : "Ce que vous notez plus haut que les autres"}
                    items={data.blind_spots} color="var(--accent)" testid="blind-spots" />
         <BlindCard icon={<Award className="w-5 h-5" />} title="Forces cachées"
-                   subtitle="Ce que les autres voient et que vous sous-estimez"
+                   subtitle={evaluationOverride
+                     ? "Ce que l'IA voit dans votre CV et que vous sous-estimez"
+                     : "Ce que les autres voient et que vous sous-estimez"}
                    items={data.hidden_strengths} color="var(--success)" testid="hidden-strengths" />
       </section>
+
+      {/* Before/After CV comparison — only when CV imported */}
+      {evaluationOverride && apiData && (
+        <ComparisonSection before={apiData} after={evaluationOverride} />
+      )}
 
       {/* AI Synthesis */}
       {synth && (
